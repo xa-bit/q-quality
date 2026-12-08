@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>q-quality · 问题质量检查与统计</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <header class="app-header">
+    <h1>📊 q-quality</h1>
+    <p class="subtitle">问题质量检查与统计系统：消费 chunks-q-factual 产物，执行规则式格式自查 + Q 检查（质量分析），生成基本统计与可读性指标</p>
+  </header>
+  <main class="container">
+    <section class="card">
+      <h2>输入</h2>
+      <div id="dir-list"></div>
+      <div class="download-bar">
+        <input type="text" id="dir-input" placeholder="粘贴产物目录，如 /data/try/Coastal Dynamics/q/individual" style="flex: 1" />
+        <button id="dir-pick-btn" class="secondary mini">选择…</button>
+        <button id="dir-add-btn" class="secondary mini">添加</button>
+        <button id="dir-clear-btn" class="secondary mini">清空</button>
+      </div>
+      <div class="download-bar">
+        <button id="browse-btn" class="primary">加载并分析</button>
+        <button id="qc-format-btn" class="secondary">运行格式自查（即时）</button>
+        <button id="qc-qcheck-btn" class="secondary">运行 Q 检查（LLM）</button>
+        <span id="load-summary" class="summary"></span>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>统计</h2>
+      <div id="stats-display"></div>
+    </section>
+
+    <section class="card">
+      <h2>问题列表</h2>
+      <div class="settings-grid">
+        <label class="field"><span>generationType</span>
+          <select id="filter-type" class="browser-select"><option value="">全部</option></select>
+        </label>
+        <label class="field"><span>质控筛选</span>
+          <select id="filter-qc" class="browser-select">
+            <option value="">全部</option>
+            <option value="passed">✔ 通过</option>
+            <option value="format_failed">格式自查未通过</option>
+            <option value="qcheck_failed">Q 检查未通过</option>
+            <option value="unchecked">未跑 Q 检查</option>
+          </select>
+        </label>
+        <label class="field"><span>来源 run</span>
+          <select id="filter-run" class="browser-select"><option value="">全部</option></select>
+        </label>
+      </div>
+      <div id="q-list"></div>
+    </section>
+  </main>
+
+  <div id="pick-modal" class="modal hidden">
+    <div class="modal-box">
+      <div class="modal-head">
+        <h3>选择产物目录</h3>
+        <button id="pick-close-btn" class="secondary mini">关闭</button>
+      </div>
+      <div class="download-bar">
+        <input type="text" id="pick-path" placeholder="/绝对路径" style="flex: 1" />
+        <button id="pick-go-btn" class="secondary mini">前往</button>
+        <button id="pick-choose-btn" class="primary mini hidden">选择当前目录</button>
+      </div>
+      <ul id="pick-list" class="pick-list"></ul>
+    </div>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>

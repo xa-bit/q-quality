@@ -1,0 +1,10 @@
+{
+  "name": "q-quality",
+  "version": "1.0.0",
+  "description": "问题质量检查与统计系统：消费 chunks-q-factual 产物，执行格式自查 + Q 检查 + 基本信息统计",
+  "main": "server/index.js",
+  "scripts": {
+    "start": "node server/index.js",
+    "check": "node scripts/run-check.js"
+  }
+}

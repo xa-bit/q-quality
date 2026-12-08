@@ -1,0 +1,302 @@
+"use strict";
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? "").replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
+
+let browseData = null;
+let pickTarget = null;
+let pickCurrentDir = "/";
+
+async function api(pathname, body) {
+  const opt = { method: body === undefined ? "GET" : "POST" };
+  if (body !== undefined) { opt.headers = { "Content-Type": "application/json" }; opt.body = JSON.stringify(body); }
+  const res = await fetch(pathname, opt);
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+  return data;
+}
+
+function loadDirs() {
+  try { return JSON.parse(localStorage.getItem("qq-dirs") || "[]").map((x) => typeof x === "string" ? { dir: x, enabled: true } : x); }
+  catch { return []; }
+}
+function saveDirs(list) {
+  const seen = new Set();
+  localStorage.setItem("qq-dirs", JSON.stringify(list.filter((e) => e.dir && !seen.has(e.dir) && seen.add(e.dir)).map((e) => ({ dir: e.dir, enabled: e.enabled !== false }))));
+}
+function renderDirList() {
+  const box = $("dir-list");
+  const list = loadDirs();
+  if (!list.length) { box.innerHTML = '<p class="hint">尚未添加目录。</p>'; return; }
+  box.innerHTML = `<p class="hint">${list.filter((e) => e.enabled).length}/${list.length} 个目录参与分析：</p>`;
+  for (const e of list) {
+    const row = document.createElement("div");
+    row.className = "files-row";
+    row.innerHTML = `<label class="checkbox-field" style="flex:1"><input type="checkbox" ${e.enabled ? "checked" : ""} data-dir="${esc(e.dir)}" /> 📁 ${esc(e.dir)}</label>`;
+    row.querySelector("input").addEventListener("change", (ev) => {
+      const ent = loadDirs().find((x) => x.dir === e.dir);
+      if (ent) { ent.enabled = ev.target.checked; saveDirs(loadDirs()); }
+    });
+    const btn = document.createElement("button");
+    btn.className = "secondary mini"; btn.textContent = "✗";
+    btn.addEventListener("click", () => { saveDirs(loadDirs().filter((x) => x.dir !== e.dir)); renderDirList(); });
+    row.appendChild(btn);
+    box.appendChild(row);
+  }
+}
+$("dir-add-btn").addEventListener("click", () => {
+  const v = $("dir-input").value.trim();
+  if (!v) return alert("请填写目录路径");
+  const list = loadDirs();
+  if (!list.some((d) => d.dir === v)) { list.push({ dir: v, enabled: true }); saveDirs(list); }
+  $("dir-input").value = ""; renderDirList();
+});
+$("dir-clear-btn").addEventListener("click", () => { saveDirs([]); renderDirList(); });
+
+// ---- 目录选择弹窗 ----
+$("dir-pick-btn").addEventListener("click", () => {
+  pickTarget = { mode: "dir", onPick: (p) => {
+    const list = loadDirs();
+    if (!list.some((d) => d.dir === p)) { list.push({ dir: p, enabled: true }); saveDirs(list); }
+    renderDirList();
+  }};
+  $("pick-modal").classList.remove("hidden");
+  $("pick-choose-btn").classList.remove("hidden");
+  loadPickDir("/");
+});
+async function loadPickDir(dir) {
+  try {
+    const r = await api("/api/list-dir", { dir, mode: "dir" });
+    pickCurrentDir = r.dir;
+    $("pick-path").value = r.dir;
+    const list = $("pick-list");
+    list.innerHTML = "";
+    if (r.parent) {
+      const up = document.createElement("li");
+      up.className = "pick-item dir"; up.textContent = "📁 ..";
+      up.addEventListener("click", () => loadPickDir(r.parent));
+      list.appendChild(up);
+    }
+    for (const d of r.dirs) {
+      const li = document.createElement("li");
+      li.className = "pick-item dir"; li.textContent = "📁 " + d;
+      li.addEventListener("click", () => loadPickDir(r.dir.replace(/\/$/, "") + "/" + d));
+      list.appendChild(li);
+    }
+    const choose = document.createElement("li");
+    choose.className = "pick-item file"; choose.style.fontWeight = "600";
+    choose.textContent = "✅ 选择当前目录（" + r.dir + "）";
+    choose.addEventListener("click", () => {
+      if (pickTarget && pickTarget.onPick) pickTarget.onPick(r.dir);
+      $("pick-modal").classList.add("hidden");
+    });
+    list.appendChild(choose);
+  } catch (e) { $("pick-list").innerHTML = `<li>加载失败: ${esc(e.message)}</li>`; }
+}
+$("pick-close-btn").addEventListener("click", () => $("pick-modal").classList.add("hidden"));
+$("pick-go-btn").addEventListener("click", () => loadPickDir($("pick-path").value.trim()));
+
+// ---- 浏览 ----
+$("browse-btn").addEventListener("click", doBrowse);
+async function doBrowse() {
+  const outDirs = loadDirs().filter((d) => d.enabled).map((d) => d.dir);
+  if (!outDirs.length) return alert("请先添加并勾选至少一个目录");
+  $("load-summary").textContent = "加载中…";
+  try {
+    browseData = await api("/api/browse", { outDirs });
+    renderRunFilter(); renderStats(); renderQList();
+    $("load-summary").textContent = `${browseData.totalQuestions} 问（保留 ${browseData.keptQuestions}）`;
+  } catch (e) { $("load-summary").textContent = "✗ " + e.message; }
+}
+function renderRunFilter() {
+  const sel = $("filter-run");
+  sel.innerHTML = '<option value="">全部</option>';
+  for (const o of browseData.origins || []) {
+    const opt = document.createElement("option");
+    opt.value = o.run; opt.textContent = `${o.run}（${o.kept}/${o.total}）`;
+    sel.appendChild(opt);
+  }
+}
+function renderStats() {
+  const s = browseData.stats;
+  if (!s) { $("stats-display").innerHTML = '<p class="hint">无统计</p>'; return; }
+  const lines = [];
+  const excludedCount = typeof s.excluded === "number" ? s.excluded : (s.excluded && s.excluded.total) || 0;
+  lines.push(`<p class="hint">总问题: ${s.total} · 保留: ${s.kept} · 剔除: ${excludedCount} · 独立知识点: ${s.uniqueKnowledgeTargets}</p>`);
+  if (s.length) {
+    lines.push("<h4>长度与可读性</h4><table class='stats-table'><tr><th></th><th>Min</th><th>Max</th><th>Median</th><th>Mean</th></tr>");
+    lines.push(`<tr><td>字符</td><td>${s.length.chars.min}</td><td>${s.length.chars.max}</td><td>${s.length.chars.median}</td><td>${s.length.chars.mean}</td></tr>`);
+    lines.push(`<tr><td>词数</td><td>${s.length.words.min}</td><td>${s.length.words.max}</td><td>${s.length.words.median}</td><td>${s.length.words.mean}</td></tr>`);
+    if (s.length.flesch.min != null) lines.push(`<tr><td>Flesch Reading Ease</td><td>${s.length.flesch.min}</td><td>${s.length.flesch.max}</td><td>${s.length.flesch.median}</td><td>${s.length.flesch.mean}</td></tr>`);
+    if (s.length.fkGrade.min != null) lines.push(`<tr><td>FK Grade Level</td><td>${s.length.fkGrade.min}</td><td>${s.length.fkGrade.max}</td><td>${s.length.fkGrade.median}</td><td>${s.length.fkGrade.mean}</td></tr>`);
+    lines.push("</table>");
+  }
+  if (s.byGenerationType && Object.keys(s.byGenerationType).some((k) => s.byGenerationType[k] > 0)) {
+    lines.push("<h4>按生成类型</h4><table class='stats-table'><tr><th>类型</th><th>数量</th></tr>");
+    for (const [t, c] of Object.entries(s.byGenerationType)) if (c) lines.push(`<tr><td>${t}</td><td>${c}</td></tr>`);
+    lines.push("</table>");
+  }
+  if (s.byDocument && Object.keys(s.byDocument).length) {
+    lines.push("<h4>按教材</h4><table class='stats-table'><tr><th>教材</th><th>保留问题</th></tr>");
+    for (const [d, c] of Object.entries(s.byDocument)) lines.push(`<tr><td>${esc(d)}</td><td>${c}</td></tr>`);
+    lines.push("</table>");
+  }
+  if (s.qc) {
+    lines.push("<h4>质量控制</h4><table class='stats-table'><tr><th>检查</th><th>已查</th><th>通过</th><th>未通过</th></tr>");
+    lines.push(`<tr><td>格式自查（规则）</td><td>${s.qc.formatChecked}</td><td>${s.qc.formatPassed}</td><td>${s.qc.formatFailed}</td></tr>`);
+    lines.push(`<tr><td>Q 检查</td><td>${s.qc.qCheckRan}</td><td>${s.qc.qCheckPassed}</td><td>${s.qc.qCheckFailed}</td></tr>`);
+    lines.push(`<tr><td>重合度</td><td>${s.qc.overlapChecked}</td><td>${s.qc.overlapChecked - s.qc.overlapFailed}</td><td>${s.qc.overlapFailed}</td></tr>`);
+    lines.push("</table>");
+    lines.push(`<p class="hint">人工审阅: 接受 ${s.qc.manualAccepted} / 拒绝 ${s.qc.manualRejected} / 编辑 ${s.qc.manualEdited}</p>`);
+  }
+  if (s.excluded && s.excluded.total) {
+    lines.push("<h4>剔除来源</h4><table class='stats-table'><tr><th>原因</th><th>数量</th></tr>");
+    for (const [k, v] of Object.entries(s.excluded.byExcludedBy)) lines.push(`<tr><td>${k}</td><td>${v}</td></tr>`);
+    lines.push("</table>");
+  }
+  $("stats-display").innerHTML = lines.join("");
+}
+const TYPE_LABEL = { individual: "Individual", within_document_group: "教材内群", cross_document_group: "跨教材群" };
+function renderQList() {
+  if (!browseData) return;
+  populateTypeFilter();
+  const type = $("filter-type").value;
+  const qc = $("filter-qc").value;
+  const runF = $("filter-run").value;
+  const list = (browseData.questions || []).filter((q) => {
+    if (type && q.generationType !== type) return false;
+    if (runF && (!q._origin || q._origin.run !== runF)) return false;
+    if (qc === "passed") return !q.excluded;
+    if (qc === "format_failed") return q.excludedBy === "format";
+    if (qc === "qcheck_failed") return q.excludedBy === "qCheck" || (q.qCheck && q.qCheck.keep === false);
+    if (qc === "unchecked") return !q.qCheck;
+    return true;
+  });
+  const box = $("q-list");
+  box.innerHTML = "";
+  if (!list.length) { box.innerHTML = '<p class="hint">（无匹配问题）</p>'; return; }
+  const ol = document.createElement("ol");
+  ol.className = "q-list";
+  for (const q of list) {
+    const li = document.createElement("li");
+    li.className = "q-item" + (q.excluded ? " excluded" : "");
+    const line = document.createElement("div");
+    const badge = document.createElement("span");
+    badge.className = "ga-badge"; badge.textContent = q.generationType || "—";
+    line.appendChild(badge);
+    if (q._origin) {
+      const src = document.createElement("span");
+      src.className = "hint"; src.textContent = ` [${q._origin.run}]`;
+      line.appendChild(src);
+    }
+    const span = document.createElement("span");
+    span.textContent = " " + q.question;
+    line.appendChild(span);
+    li.appendChild(line);
+    const chip = document.createElement("div");
+    chip.className = "qcheck-chip";
+    const parts = [];
+    if (q.qCheck) {
+      parts.push(q.qCheck.keep === false
+        ? `<span class="qc-fail">Q 检查: ✗ ${esc(q.qCheck.reason)}</span>`
+        : '<span class="qc-pass">Q 检查: ✓ 通过</span>');
+    } else {
+      parts.push('Q 检查: <span class="hint">未运行</span>');
+    }
+    if (q.formatCheck) {
+      parts.push(q.formatCheck.ok === false
+        ? `<span class="qc-fail">格式: ✗ ${(q.formatCheck.hits || []).join("; ")}</span>`
+        : '<span class="qc-pass">格式: ✓</span>');
+    }
+    if (q.excluded) parts.push(`<span class="qc-fail">已剔除（${q.excludedBy}）</span>`);
+    chip.innerHTML = parts.join("　");
+    li.appendChild(chip);
+    const det = document.createElement("details");
+    det.className = "q-detail";
+    det.innerHTML = "<summary>详情与来源</summary>";
+    const info = document.createElement("p");
+    info.textContent = `plan: ${q.planId || "—"} · targets: ${(q.knowledgeTargets || []).join(", ") || "—"} · docs: ${(q.documentIds || []).join(", ")}`;
+    det.appendChild(info);
+    for (const sc of q.sourceContexts || []) {
+      const label = document.createElement("div");
+      label.innerHTML = `<b>${esc(sc.documentTitle || sc.documentId)}</b> · ${esc(sc.chunkId)} · ${esc((sc.chapterPath || []).join(" > "))}`;
+      det.appendChild(label);
+      const pre = document.createElement("pre");
+      pre.style.maxHeight = "180px"; pre.style.overflow = "auto";
+      pre.textContent = sc.content;
+      det.appendChild(pre);
+    }
+    li.appendChild(det);
+    ol.appendChild(li);
+  }
+  box.appendChild(ol);
+}
+function populateTypeFilter() {
+  const sel = $("filter-type");
+  for (const t of browseData.generationTypes || []) {
+    if (![...sel.options].some((o) => o.value === t)) {
+      const opt = document.createElement("option");
+      opt.value = t; opt.textContent = t; sel.appendChild(opt);
+    }
+  }
+}
+$("filter-type").addEventListener("change", renderQList);
+$("filter-qc").addEventListener("change", renderQList);
+$("filter-run").addEventListener("change", renderQList);
+
+// ---- QC 运行 ----
+function qcTargetOrigins() {
+  const runF = $("filter-run").value;
+  return (browseData && browseData.origins || []).filter((o) => !runF || o.run === runF);
+}
+async function runQc(kind, btn) {
+  const targets = qcTargetOrigins();
+  if (!targets.length) return alert("请先加载结果");
+  if (kind !== "format" && !confirm(`将对 ${targets.length} 个 run 运行 Q 检查（LLM），确认？`)) return;
+  btn.disabled = true; const oldLabel = btn.textContent; btn.textContent = "运行中…";
+  let checked = 0, flagged = 0; const errs = [];
+  for (const o of targets) {
+    $("load-summary").textContent = `正在运行 ${kind}: ${o.run}…`;
+    try {
+      const r = await api("/api/qc-run", { outDir: o.outDir, run: o.run, kind });
+      checked += r.checked; flagged += r.flagged;
+      if (r.checked === 0) errs.push(`${o.run}: 检查了 0 问`);
+    } catch (e) { errs.push(`${o.run}: ${e.message}`); }
+  }
+  if (errs.length) { $("load-summary").textContent = `${kind} 未完成——${errs.join("; ")}`; alert(`${kind} 未完成:\n${errs.join("\n")}`); }
+  else { $("load-summary").textContent = `${kind} 完成：检查 ${checked} 问，未通过 ${flagged}`; }
+  btn.disabled = false; btn.textContent = oldLabel;
+  doBrowse();
+}
+$("qc-format-btn").addEventListener("click", () => runQc("format", $("qc-format-btn")));
+$("qc-qcheck-btn").addEventListener("click", () => runQc("qcheck", $("qc-qcheck-btn")));
+
+// ---- HTML 元素缺失补建 ----
+document.addEventListener("DOMContentLoaded", () => {
+  if (!$("dir-pick-btn")) {
+    const bar = $("dir-input")?.parentElement;
+    if (bar) {
+      const btn = document.createElement("button");
+      btn.id = "dir-pick-btn"; btn.className = "secondary mini"; btn.textContent = "选择…";
+      bar.insertBefore(btn, $("dir-add-btn"));
+      btn.addEventListener("click", () => {
+        pickTarget = { mode: "dir", onPick: (p) => {
+          const list = loadDirs();
+          if (!list.some((d) => d.dir === p)) { list.push({ dir: p, enabled: true }); saveDirs(list); }
+          renderDirList();
+        }};
+        $("pick-modal").classList.remove("hidden");
+        $("pick-choose-btn").classList.remove("hidden");
+        loadPickDir("/");
+      });
+    }
+  }
+  if (!$("pick-choose-btn")) {
+    const head = $("pick-path")?.parentElement;
+    if (head) {
+      const btn = document.createElement("button");
+      btn.id = "pick-choose-btn"; btn.className = "primary mini"; btn.textContent = "选择当前目录";
+      head.insertBefore(btn, $("pick-close-btn"));
+    }
+  }
+  renderDirList();
+});
