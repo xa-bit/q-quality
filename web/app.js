@@ -246,13 +246,27 @@ function buildDetailBody(q) {
   return wrap;
 }
 function sc0(list) { return list[0] || {}; }
+/** 问题覆盖的 chunk 键集合（<doc>::<chunk>），无 knowledgeTargets 时回退 sourceContexts。 */
+function chunkKeysOf(q) {
+  const keys = new Set((q.knowledgeTargets || []).map((t) => String(t).split("::").slice(0, 2).join("::")));
+  if (!keys.size) for (const sc of q.sourceContexts || []) keys.add(`${sc.documentId}::${sc.chunkId}`);
+  return keys;
+}
+/** 知识点序号（K 数字），用于 chunk 内排序。 */
+function kpNumber(q) {
+  const t = (q.knowledgeTargets || [])[0] || "";
+  const m = String(t).match(/::K?(\d+)$/);
+  return m ? Number(m[1]) : 9999;
+}
+
 function renderQList() {
   if (!browseData) return;
   populateTypeFilter();
   const type = $("filter-type").value;
   const qc = $("filter-qc").value;
   const runF = $("filter-run").value;
-  const list = (browseData.questions || []).filter((q) => {
+  const view = $("filter-view") ? $("filter-view").value : "";
+  const base = (browseData.questions || []).filter((q) => {
     if (type && q.generationType !== type) return false;
     if (runF && (!q._origin || q._origin.run !== runF)) return false;
     if (qc === "passed") return !q.excluded;
@@ -263,51 +277,122 @@ function renderQList() {
   });
   const box = $("q-list");
   box.innerHTML = "";
+  if (view === "single") return renderChunkView(box, base);
+  const list = base.filter((q) => (view === "multi" ? chunkKeysOf(q).size > 1 : true));
   if (!list.length) { box.innerHTML = '<p class="hint">（无匹配问题）</p>'; return; }
   const ol = document.createElement("ol");
   ol.className = "q-list";
-  for (const q of list) {
-    const li = document.createElement("li");
-    li.className = "q-item" + (q.excluded ? " excluded" : "");
-    const line = document.createElement("div");
-    const badge = document.createElement("span");
-    badge.className = "ga-badge"; badge.textContent = q.generationType || "—";
-    line.appendChild(badge);
-    if (q._origin) {
-      const src = document.createElement("span");
-      src.className = "hint"; src.textContent = ` [${q._origin.run}]`;
-      line.appendChild(src);
-    }
-    const span = document.createElement("span");
-    span.textContent = " " + q.question;
-    line.appendChild(span);
-    li.appendChild(line);
-    const chip = document.createElement("div");
-    chip.className = "qcheck-chip";
-    const parts = [];
-    if (q.qCheck) {
-      parts.push(q.qCheck.keep === false
-        ? `<span class="qc-fail">Q 检查: ✗ ${esc(q.qCheck.reason)}</span>`
-        : '<span class="qc-pass">Q 检查: ✓ 通过</span>');
-    } else {
-      parts.push('Q 检查: <span class="hint">未运行</span>');
-    }
-    if (q.formatCheck) {
-      parts.push(q.formatCheck.ok === false
-        ? `<span class="qc-fail">格式: ✗ ${(q.formatCheck.hits || []).join("; ")}</span>`
-        : '<span class="qc-pass">格式: ✓</span>');
-    }
-    if (q.excluded) parts.push(`<span class="qc-fail">已剔除（${q.excludedBy}）</span>`);
-    chip.innerHTML = parts.join("　");
-    li.appendChild(chip);
-    const det = document.createElement("details");
-    det.className = "q-detail";
-    det.innerHTML = "<summary>详情与来源</summary>";
-    det.appendChild(buildDetailBody(q));
-    li.appendChild(det);
-    ol.appendChild(li);
-  }
+  for (const q of list) ol.appendChild(buildQItem(q));
   box.appendChild(ol);
+}
+
+/** 单条问题项（两种视角共用）。 */
+function buildQItem(q, opts = {}) {
+  const li = document.createElement("li");
+  li.className = "q-item" + (q.excluded ? " excluded" : "");
+  const line = document.createElement("div");
+  const badge = document.createElement("span");
+  badge.className = "ga-badge"; badge.textContent = opts.badge || q.generationType || "—";
+  line.appendChild(badge);
+  if (opts.showRun !== false && q._origin) {
+    const src = document.createElement("span");
+    src.className = "hint"; src.textContent = ` [${q._origin.run}]`;
+    line.appendChild(src);
+  }
+  const span = document.createElement("span");
+  span.textContent = " " + q.question;
+  line.appendChild(span);
+  li.appendChild(line);
+  // 单 chunk 视角：问题下方直接给出知识点命题
+  if (opts.inlineKp) {
+    const kmap = (browseData && browseData.knowledgeMap) || {};
+    for (const nodeId of q.knowledgeTargets || []) {
+      const kp = kmap[nodeId];
+      const p = document.createElement("p");
+      p.className = "q-kp-line";
+      if (kp) p.innerHTML = `↳ <span class="kp-type">${esc(ktLabel(kp.knowledgeType))}</span><span class="kp-id">${esc(kp.id)}</span>${esc(kp.proposition)}`;
+      else p.innerHTML = `↳ <span class="kp-id">${esc(nodeId)}</span>`;
+      li.appendChild(p);
+    }
+  }
+  const chip = document.createElement("div");
+  chip.className = "qcheck-chip";
+  const parts = [];
+  if (q.qCheck) {
+    parts.push(q.qCheck.keep === false
+      ? `<span class="qc-fail">Q 检查: ✗ ${esc(q.qCheck.reason)}</span>`
+      : '<span class="qc-pass">Q 检查: ✓ 通过</span>');
+  } else {
+    parts.push('Q 检查: <span class="hint">未运行</span>');
+  }
+  if (q.formatCheck) {
+    parts.push(q.formatCheck.ok === false
+      ? `<span class="qc-fail">格式: ✗ ${(q.formatCheck.hits || []).join("; ")}</span>`
+      : '<span class="qc-pass">格式: ✓</span>');
+  }
+  if (q.excluded) parts.push(`<span class="qc-fail">已剔除（${q.excludedBy}）</span>`);
+  chip.innerHTML = parts.join("　");
+  li.appendChild(chip);
+  const det = document.createElement("details");
+  det.className = "q-detail";
+  det.innerHTML = "<summary>详情与来源</summary>";
+  det.appendChild(buildDetailBody(q));
+  li.appendChild(det);
+  return li;
+}
+
+/**
+ * 单 chunk 视角：先展示 chunk（含可展开原文），其下列出该 chunk 产出的全部
+ * 单知识点问题（含命题行）。参考旧版「with-knowledge」审阅稿的编排。
+ */
+function renderChunkView(box, pool) {
+  const groups = new Map(); // "doc::chunk" -> {questions: [], meta}
+  for (const q of pool) {
+    const keys = chunkKeysOf(q);
+    if (keys.size > 1) continue; // 多 chunk 问题不进入本视角
+    const key = keys.size ? [...keys][0] : "—::—";
+    if (!groups.has(key)) groups.set(key, { questions: [], doc: key.split("::")[0], chunkId: key.split("::")[1] });
+    groups.get(key).questions.push(q);
+  }
+  const sorted = [...groups.entries()].sort((a, b) => {
+    const [ka, ga] = a, [kb, gb] = b;
+    return ga.doc.localeCompare(gb.doc) || String(ga.chunkId).localeCompare(String(gb.chunkId), undefined, { numeric: true });
+  });
+  if (!sorted.length) { box.innerHTML = '<p class="hint">（无单 chunk 问题——当前筛选下全部为多 chunks 问题）</p>'; return; }
+  for (const [key, g] of sorted) {
+    g.questions.sort((a, b) => kpNumber(a) - kpNumber(b) || String(a.id).localeCompare(String(b.id)));
+    const grp = document.createElement("details");
+    grp.className = "chunk-group";
+    grp.open = true;
+    // 摘要头：教材 · chunk · 章节 · N 问
+    const sc0v = (g.questions.find((q) => (q.sourceContexts || []).some((s) => `${s.documentId}::${s.chunkId}` === key)) || g.questions[0]);
+    const sc = (sc0v.sourceContexts || []).find((s) => `${s.documentId}::${s.chunkId}` === key) || {};
+    const chap = (sc.chapterPath || []).join(" > ");
+    const sum = document.createElement("summary");
+    sum.innerHTML = `📄 <span class="chunk-doc">${esc(sc.documentTitle || sc.documentId || g.doc)}</span> · ${esc(g.chunkId)}${chap ? ` · ${esc(chap)}` : ""} <span class="hint">· ${g.questions.length} 问</span>`;
+    grp.appendChild(sum);
+    // chunk 原文（默认折叠）
+    if (sc.content) {
+      const cc = document.createElement("details");
+      cc.className = "chunk-card";
+      const cs = document.createElement("summary");
+      cs.textContent = "chunk 原文";
+      cc.appendChild(cs);
+      const pre = document.createElement("pre");
+      pre.textContent = sc.content;
+      cc.appendChild(pre);
+      grp.appendChild(cc);
+    }
+    const ol = document.createElement("ol");
+    ol.className = "q-list";
+    for (const q of g.questions) ol.appendChild(buildQItem(q, { inlineKp: true }));
+    grp.appendChild(ol);
+    box.appendChild(grp);
+  }
+  const head = document.createElement("p");
+  head.className = "hint";
+  head.textContent = `单 chunk 视角：${sorted.length} 个 chunk · ${pool.filter((q) => chunkKeysOf(q).size <= 1).length} 问（多 chunks 问题 ${pool.length - pool.filter((q) => chunkKeysOf(q).size <= 1).length} 问见「多 chunks」视角）`;
+  box.insertBefore(head, box.firstChild);
 }
 function populateTypeFilter() {
   const sel = $("filter-type");
@@ -321,6 +406,7 @@ function populateTypeFilter() {
 $("filter-type").addEventListener("change", renderQList);
 $("filter-qc").addEventListener("change", renderQList);
 $("filter-run").addEventListener("change", renderQList);
+if ($("filter-view")) $("filter-view").addEventListener("change", renderQList);
 
 // ---- QC 运行 ----
 function qcTargetOrigins() {

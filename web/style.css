@@ -60,3 +60,12 @@ button:disabled { opacity: .5; cursor: not-allowed; }
 .chunk-doc { color: var(--accent, #1a56db); }
 .trunc-badge { display: inline-block; background: #c47f17; color: #fff; border-radius: 4px; font-size: 10.5px; padding: 0 5px; margin-left: 6px; vertical-align: 1px; }
 .chunk-card pre { white-space: pre-wrap; word-break: break-word; font-size: 12px; max-height: 220px; overflow: auto; margin: 0; padding: 8px 10px; }
+/* ---- 单 chunk 视角 ---- */
+.chunk-group { border: 1px solid var(--border, #dcdcdc); border-radius: 8px; margin: 10px 0; background: var(--bg, #fff); }
+.chunk-group > summary { cursor: pointer; padding: 9px 12px; font-size: 13.5px; font-weight: 700; list-style-position: inside; background: rgba(26,86,219,.04); border-radius: 8px; }
+.chunk-group[open] > summary { border-bottom: 1px solid var(--border, #e3e3e3); }
+.chunk-group > .chunk-card { margin: 8px 10px 0; }
+.chunk-group > .q-list { margin: 8px 10px 10px; }
+.q-kp-line { margin: 3px 0 0; font-size: 12.5px; color: var(--muted, #555); line-height: 1.5; padding-left: 6px; }
+.q-kp-line .kp-type { vertical-align: 1px; }
+.q-kp-line .kp-id { color: var(--muted, #999); }
