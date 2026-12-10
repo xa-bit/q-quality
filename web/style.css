@@ -43,3 +43,20 @@ button:disabled { opacity: .5; cursor: not-allowed; }
 .pick-item { padding: 7px 10px; cursor: pointer; font-size: 13.5px; border-bottom: 1px solid var(--border, #eee); }
 .pick-item:hover { background: rgba(0,120,255,.08); }
 .pick-item.file { cursor: pointer; position: sticky; bottom: 0; background: var(--bg, #fff); }
+/* ---- 详情：知识点卡片 + 来源 chunk 卡片 ---- */
+.q-detail .sec-title { font-size: 13px; font-weight: 600; color: var(--accent, #1a56db); margin: 10px 0 4px; }
+.q-detail .hint { color: var(--muted, #777); font-size: 12px; }
+.kp-list { display: flex; flex-direction: column; gap: 5px; }
+.kp-card { background: rgba(26, 86, 219, .06); border-left: 3px solid var(--accent, #1a56db); border-radius: 0 6px 6px 0; padding: 6px 9px; font-size: 13px; line-height: 1.5; }
+.kp-card.kp-missing { background: rgba(0,0,0,.03); border-left-color: #bbb; color: #888; font-size: 12px; }
+.kp-type { display: inline-block; background: var(--accent, #1a56db); color: #fff; border-radius: 4px; font-size: 11px; padding: 1px 6px; margin-right: 7px; vertical-align: 1px; }
+.kp-id { font-family: ui-monospace, monospace; font-size: 11.5px; color: var(--muted, #777); margin-right: 7px; }
+.kp-prop { color: var(--fg, #222); }
+.doc-header { font-size: 13px; font-weight: 700; margin: 10px 0 4px; padding-bottom: 3px; border-bottom: 1px solid var(--border, #e3e3e3); }
+.chunk-card { border: 1px solid var(--border, #e3e3e3); border-radius: 6px; margin: 5px 0; background: var(--bg, #fafafa); }
+.chunk-card > summary { cursor: pointer; padding: 6px 9px; font-size: 12.5px; font-weight: 600; list-style-position: inside; }
+.chunk-card > summary::-webkit-details-marker { margin-right: 4px; }
+.chunk-card[open] > summary { border-bottom: 1px dashed var(--border, #e3e3e3); }
+.chunk-doc { color: var(--accent, #1a56db); }
+.trunc-badge { display: inline-block; background: #c47f17; color: #fff; border-radius: 4px; font-size: 10.5px; padding: 0 5px; margin-left: 6px; vertical-align: 1px; }
+.chunk-card pre { white-space: pre-wrap; word-break: break-word; font-size: 12px; max-height: 220px; overflow: auto; margin: 0; padding: 8px 10px; }

@@ -17,6 +17,7 @@ const CQF = path.join(__dirname, "..", "..", "chunks-q-factual");
 // 跨项目引用
 const { runFormatRerun, runQCheckLLM, loadQuestions } = require("./checker");
 const { computeStats, statsMarkdown } = require("./stats");
+const { loadKnowledgeIndex, pruneIndex } = require("./knowledge");
 
 function readBody(req) {
   return new Promise((resolve, reject) => {
@@ -116,7 +117,16 @@ async function handleApi(req, res, pathname, body) {
       }
     }
     const stats = computeStats(questions);
-    return sendJson(res, 200, { ok: true, outDirs, origins, totalQuestions: questions.length, keptQuestions: stats.kept || 0, stats, questions });
+    // 知识点索引：自动发现上游 knowledge jsonl，仅返回本批问题引用的 nodeId
+    const ki = loadKnowledgeIndex(outDirs);
+    const knowledgeMap = pruneIndex(ki.index, questions);
+    return sendJson(res, 200, {
+      ok: true, outDirs, origins,
+      totalQuestions: questions.length, keptQuestions: stats.kept || 0,
+      stats, questions, knowledgeMap,
+      knowledgeFiles: ki.files,
+      knowledgeErrors: ki.parseErrors,
+    });
   }
 
   // QC 重跑（格式 / Q 检查）

@@ -33,6 +33,11 @@ npm start            # 默认 http://localhost:3219
 3. 「加载并分析」→ 统计面板 + 问题列表（按 generationType / 质控状态 / 来源 run 筛选）
 4. 「运行格式自查（即时）」：规则式，结果写回产物；「运行 Q 检查（LLM）」：judge 模型二元判定
 
+**问题详情展示**（参考 chunks-q-factual 旧版浏览设计）：展开「详情与来源」可见——
+
+- **依据知识点**：自动发现产物目录附近的上游 `*-knowledge.jsonl`，把问题的 knowledgeTargets（`<doc>::<chunk>::<K#>`）解析为「类型徽章 + K 编号 + 命题」卡片；找不到文件时降级显示原始 nodeId
+- **来源 chunks**：按教材分组（跨教材问题每本一个 📖 文档头），每个 chunk 独立折叠卡（教材 · chunkId · 章节 · 截断徽章），内容滚动展示
+
 ### CLI
 
 ```bash

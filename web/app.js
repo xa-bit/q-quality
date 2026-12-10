@@ -156,6 +156,96 @@ function renderStats() {
   $("stats-display").innerHTML = lines.join("");
 }
 const TYPE_LABEL = { individual: "Individual", within_document_group: "教材内群", cross_document_group: "跨教材群" };
+/** 知识点类型中文标签。 */
+const KT_LABEL = { definition: "定义", fact: "事实", concept: "概念", process: "过程", relationship: "关系", principle: "原理", quantitative: "定量", formula_based: "公式", generalization: "概括", example: "实例" };
+function ktLabel(t) { return KT_LABEL[t] || t || ""; }
+
+/**
+ * 单问详情体（参考旧版 chunks-q-factual 设计）：
+ * 元数据行 → 依据知识点卡片（解析命题）→ 来源 chunks（按教材分组、每 chunk 独立折叠卡）。
+ */
+function buildDetailBody(q) {
+  const wrap = document.createElement("div");
+  // ---- 元数据 ----
+  const info = [];
+  info.push(`plan: ${q.planId || "—"}`);
+  if (q.groupId) info.push(`群: ${q.groupId}${q.groupTitle ? `「${q.groupTitle}」` : ""}`);
+  info.push(`教材: ${(q.documentIds || []).join(", ") || "—"}`);
+  const meta = document.createElement("p");
+  meta.className = "hint";
+  meta.textContent = info.join(" · ");
+  wrap.appendChild(meta);
+
+  const kmap = (browseData && browseData.knowledgeMap) || {};
+
+  // ---- 依据知识点 ----
+  const targets = q.knowledgeTargets || [];
+  if (targets.length) {
+    const h = document.createElement("div");
+    h.className = "sec-title";
+    h.textContent = `依据知识点（${targets.length}）`;
+    wrap.appendChild(h);
+    const kpList = document.createElement("div");
+    kpList.className = "kp-list";
+    for (const nodeId of targets) {
+      const kp = kmap[nodeId];
+      const card = document.createElement("div");
+      card.className = "kp-card" + (kp ? "" : " kp-missing");
+      if (kp) {
+        const badge = kp.knowledgeType ? `<span class="kp-type">${esc(ktLabel(kp.knowledgeType))}</span>` : "";
+        card.innerHTML = `${badge}<span class="kp-id">${esc(kp.id)}</span><span class="kp-prop">${esc(kp.proposition)}</span>`;
+        card.title = nodeId;
+      } else {
+        card.innerHTML = `<span class="kp-id">${esc(nodeId)}</span><span class="hint">（未找到知识点文件——上游 knowledge jsonl 不在产物目录附近）</span>`;
+      }
+      kpList.appendChild(card);
+    }
+    wrap.appendChild(kpList);
+  }
+
+  // ---- 来源 chunks：按教材分组 ----
+  const scs = q.sourceContexts || [];
+  if (scs.length) {
+    const multiDoc = new Set(scs.map((s) => s.documentId)).size > 1;
+    const h = document.createElement("div");
+    h.className = "sec-title";
+    h.textContent = `来源 chunks（${scs.length}）`;
+    wrap.appendChild(h);
+    const byDoc = new Map();
+    for (const sc of scs) {
+      const d = sc.documentId || "—";
+      if (!byDoc.has(d)) byDoc.set(d, []);
+      byDoc.get(d).push(sc);
+    }
+    for (const [doc, list] of byDoc) {
+      if (multiDoc || list.length > 1 || (q.documentIds || []).length > 1) {
+        const dh = document.createElement("div");
+        dh.className = "doc-header";
+        dh.innerHTML = `📖 ${esc(sc0(list).documentTitle || doc)} <span class="hint">· ${list.length} chunk${list.length > 1 ? "s" : ""}</span>`;
+        wrap.appendChild(dh);
+      }
+      for (const sc of list) {
+        const chunk = document.createElement("details");
+        chunk.className = "chunk-card";
+        const sum = document.createElement("summary");
+        const chap = (sc.chapterPath || []).join(" > ");
+        sum.innerHTML = `<span class="chunk-doc">${esc(sc.documentTitle || sc.documentId)}</span> · ${esc(sc.chunkId)}${chap ? ` · ${esc(chap)}` : ""}${sc.truncated ? '<span class="trunc-badge">截断</span>' : ""}`;
+        chunk.appendChild(sum);
+        const pre = document.createElement("pre");
+        pre.textContent = sc.content || "";
+        chunk.appendChild(pre);
+        wrap.appendChild(chunk);
+      }
+    }
+  } else {
+    const p = document.createElement("p");
+    p.className = "hint";
+    p.textContent = "（无来源上下文记录——旧产物）";
+    wrap.appendChild(p);
+  }
+  return wrap;
+}
+function sc0(list) { return list[0] || {}; }
 function renderQList() {
   if (!browseData) return;
   populateTypeFilter();
@@ -213,18 +303,7 @@ function renderQList() {
     const det = document.createElement("details");
     det.className = "q-detail";
     det.innerHTML = "<summary>详情与来源</summary>";
-    const info = document.createElement("p");
-    info.textContent = `plan: ${q.planId || "—"} · targets: ${(q.knowledgeTargets || []).join(", ") || "—"} · docs: ${(q.documentIds || []).join(", ")}`;
-    det.appendChild(info);
-    for (const sc of q.sourceContexts || []) {
-      const label = document.createElement("div");
-      label.innerHTML = `<b>${esc(sc.documentTitle || sc.documentId)}</b> · ${esc(sc.chunkId)} · ${esc((sc.chapterPath || []).join(" > "))}`;
-      det.appendChild(label);
-      const pre = document.createElement("pre");
-      pre.style.maxHeight = "180px"; pre.style.overflow = "auto";
-      pre.textContent = sc.content;
-      det.appendChild(pre);
-    }
+    det.appendChild(buildDetailBody(q));
     li.appendChild(det);
     ol.appendChild(li);
   }
