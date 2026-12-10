@@ -38,6 +38,8 @@ npm start            # 默认 http://localhost:3219
 - **依据知识点**：自动发现产物目录附近的上游 `*-knowledge.jsonl`，把问题的 knowledgeTargets（`<doc>::<chunk>::<K#>`）解析为「类型徽章 + K 编号 + 命题」卡片；找不到文件时降级显示原始 nodeId
 - **来源 chunks**：按教材分组（跨教材问题每本一个 📖 文档头），每个 chunk 独立折叠卡（教材 · chunkId · 章节 · 截断徽章），内容滚动展示
 
+**LaTeX 公式**：chunk 原文、问题文本与知识点命题中的 `$…$` / `$$…$$` / `\(…\)` 由内置 KaTeX 编译（vendor 本地化，离线可用；折叠内容首次展开时才渲染）
+
 ### CLI
 
 ```bash

@@ -156,6 +156,35 @@ function renderStats() {
   $("stats-display").innerHTML = lines.join("");
 }
 const TYPE_LABEL = { individual: "Individual", within_document_group: "教材内群", cross_document_group: "跨教材群" };
+/** KaTeX 就地编译（$...$、$$...$$、\(...\)）；无公式或库缺失时保持原文。 */
+function typesetMath(el) {
+  if (!el || !window.renderMathInElement) return;
+  const t = el.textContent || "";
+  if (!t.includes("$") && !t.includes("\\(")) return;
+  try {
+    renderMathInElement(el, {
+      delimiters: [
+        { left: "$$", right: "$$", display: true },
+        { left: "$", right: "$", display: false },
+        { left: "\\(", right: "\\)", display: false },
+      ],
+      // chunk 原文在 <pre> 里——不能忽略 pre，否则公式不渲染
+      ignoredTags: ["script", "noscript", "style", "textarea", "code", "option"],
+      throwOnError: false,
+    });
+  } catch { /* 渲染失败保留原文 */ }
+}
+/** 折叠内容懒渲染：首次展开（如 chunk 原文）时才编译公式，避免整页上千公式 upfront 渲染。 */
+function lazyMath(detailsEl) {
+  if (!detailsEl || detailsEl.dataset.mathLazy) return;
+  detailsEl.dataset.mathLazy = "1";
+  detailsEl.addEventListener("toggle", () => {
+    if (detailsEl.open && !detailsEl.dataset.mathDone) {
+      detailsEl.dataset.mathDone = "1";
+      typesetMath(detailsEl);
+    }
+  });
+}
 /** 知识点类型中文标签。 */
 const KT_LABEL = { definition: "定义", fact: "事实", concept: "概念", process: "过程", relationship: "关系", principle: "原理", quantitative: "定量", formula_based: "公式", generalization: "概括", example: "实例" };
 function ktLabel(t) { return KT_LABEL[t] || t || ""; }
@@ -235,6 +264,7 @@ function buildDetailBody(q) {
         pre.textContent = sc.content || "";
         chunk.appendChild(pre);
         wrap.appendChild(chunk);
+        if ((sc.content || "").includes("$")) lazyMath(chunk);
       }
     }
   } else {
@@ -303,6 +333,7 @@ function buildQItem(q, opts = {}) {
   span.textContent = " " + q.question;
   line.appendChild(span);
   li.appendChild(line);
+  if ((q.question || "").includes("$")) typesetMath(line);
   // 单 chunk 视角：问题下方直接给出知识点命题
   if (opts.inlineKp) {
     const kmap = (browseData && browseData.knowledgeMap) || {};
@@ -313,6 +344,7 @@ function buildQItem(q, opts = {}) {
       if (kp) p.innerHTML = `↳ <span class="kp-type">${esc(ktLabel(kp.knowledgeType))}</span><span class="kp-id">${esc(kp.id)}</span>${esc(kp.proposition)}`;
       else p.innerHTML = `↳ <span class="kp-id">${esc(nodeId)}</span>`;
       li.appendChild(p);
+      if (kp && (kp.proposition || "").includes("$")) typesetMath(p);
     }
   }
   const chip = document.createElement("div");
@@ -382,6 +414,7 @@ function renderChunkView(box, pool) {
       pre.textContent = sc.content;
       cc.appendChild(pre);
       grp.appendChild(cc);
+      if ((sc.content || "").includes("$")) lazyMath(cc);
     }
     const ol = document.createElement("ol");
     ol.className = "q-list";

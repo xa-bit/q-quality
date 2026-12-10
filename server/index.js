@@ -36,7 +36,7 @@ function sendJson(res, status, data) {
   res.end(JSON.stringify(data));
 }
 
-const MIME = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8" };
+const MIME = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".woff2": "font/woff2", ".woff": "font/woff", ".ttf": "font/ttf" };
 
 function serveStatic(req, res, pathname) {
   const rel = pathname === "/" ? "index.html" : pathname.slice(1);
